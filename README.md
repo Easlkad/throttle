@@ -163,6 +163,35 @@ http.ListenAndServe(":8080", mw(handler))
 - LeakyBucket'ın `Wait` süresi kadar istek bekletiliyor. İstemci giderse
   handler hiç çalışmıyor.
 
+## Demo (`cmd/throttledemo`)
+
+Canlı görselleştirici: beş algoritma yan yana, hepsi aynı parametreyle
+(varsayılan 10 sn'de 10 istek) ve **aynı isteklerle** besleniyor. Butonlar:
+tek istek, `Limit` kadar patlama, sabit akış (limit hızının %50/100/200'ü) ve
+pencere sınırı senaryosu (sınırdan 150 ms önce ve 150 ms sonra birer patlama:
+fixed window iki katını geçirir, diğerleri tutar). Her algoritmanın iç durumu
+(jeton, kuyruk, pencere sayaçları, log) ve izin/kuyruk/ret kararları ortak bir
+zaman ekseninde çiziliyor.
+
+```powershell
+go run ./cmd/throttledemo -addr 127.0.0.1:8085
+```
+
+- Ziyaretçi oturumu bellek içi (`internal/demo`), çerezle (HttpOnly, Secure,
+  SameSite=Strict). Demo durum tiplerini kendisi tutup saf `Step`
+  fonksiyonlarını doğrudan çağırıyor; kütüphaneye yeni API eklenmedi, kararlar
+  store'larınkiyle aynı.
+- Akış ve pencere senaryosu sunucuda zamanlanıyor: her istekte (sayfa sn'de
+  4 kez soruyor) vadesi gelen varışlar tam zamanlarıyla uygulanıyor. 15 sn
+  kimse sormazsa akış durur. Goroutine yok.
+- Sınırlar: oturum 10 dk boşta kalınca silinir, en fazla 500 oturum, oturum
+  başına son 60 sn / 1000 olay.
+- Demo kendini throttle middleware'i ile koruyor: IP başına tüm istekler
+  (kova 40, 8/sn), POST'lar (kova 10, 2/sn) ve yeni oturumlar (dakikada 10).
+  `CLIENT_IP_HEADER` yalnız `TRUSTED_PROXIES` ağlarından gelen isteklerde
+  okunuyor. Katı CSP (yalnız `'self'`), çapraz köken POST'ları 403. IP
+  loglanmıyor.
+
 ## Testler
 
 ```powershell

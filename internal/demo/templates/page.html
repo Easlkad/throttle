@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>throttle · five rate limiters side by side</title>
+<meta name="description" content="Send the same requests to five rate limiting algorithms and watch what each one lets through.">
+<link rel="icon" href="{{asset "favicon.svg"}}">
+<link rel="stylesheet" href="{{asset "throttle.css"}}">
+<script src="{{asset "demo.js"}}" defer></script>
+</head>
+<body>
+<header class="wrap top"><a class="brand" href="/">throttle<span>/demo</span></a>
+<nav>{{with .SiteURL}}<a href="{{.}}/projects/throttle">about throttle</a>{{end}}</nav></header>
+<main class="wrap">
+<section class="intro">
+<h1>Five rate limiters, the same traffic</h1>
+<p>Every algorithm below allows <strong id="rule">{{.Config.Limit}} requests per {{.Config.Window}}</strong>. Each button sends requests to all five at once, so you can see where they disagree: bursts, the moment a window resets, a steady stream just over the limit. This session is yours alone and lives only in memory.</p>
+</section>
+
+{{with .Error}}<p class="note" data-kind="error" role="alert">{{.}}</p>{{end}}
+<p class="note" id="notice" role="status" hidden></p>
+
+<section class="card controls" aria-label="Traffic">
+<div class="group">
+<form method="post" action="/send"><input type="hidden" name="n" value="one"><button class="button">Send 1 request</button></form>
+<form method="post" action="/send"><input type="hidden" name="n" value="burst"><button class="button">Burst of <span data-limit>{{.Config.Limit}}</span></button></form>
+<form method="post" action="/edge"><button class="button secondary" id="edge">Window edge: <span data-limit>{{.Config.Limit}}</span> just before + <span data-limit>{{.Config.Limit}}</span> just after</button></form>
+</div>
+<form method="post" action="/stream" class="group stream">
+<span class="label">Steady stream</span>
+{{range .Streams}}<button name="rate" value="{{.}}" class="chip" aria-pressed="{{if eq . $.Stream}}true{{else}}false{{end}}">{{if eq . 0}}off{{else}}{{.}}% of limit{{end}}</button>{{end}}
+</form>
+<form method="post" action="/config" class="group config">
+<label>Limit <select name="limit">{{range .Limits}}<option{{if eq . $.Config.Limit}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label>per <select name="window">{{range .Windows}}<option value="{{.}}"{{if eq (print . "s") (print $.Config.Window)}} selected{{end}}>{{.}} s</option>{{end}}</select></label>
+<button class="button secondary">Apply and reset</button>
+<button class="button secondary" formaction="/reset">Reset</button>
+</form>
+</section>
+
+<p class="legend muted" aria-hidden="true"><span><span class="key ok"></span> allowed</span> <span><span class="key delayed"></span> allowed after queueing</span> <span><span class="key denied"></span> denied</span> <span><span class="key window"></span> window</span> <span class="axis">last <span id="span">{{printf "%d" (div .SpanMs 1000)}}</span> s, newest on the right</span></p>
+
+<section class="lanes" aria-label="Algorithms">
+{{range .Algos}}<article class="card lane" data-key="{{.Key}}">
+<div class="lane-info">
+<header><h2>{{.Name}}</h2><span class="count" data-field="tally"></span></header>
+<progress data-field="bar" max="{{$.Limit}}" value="{{.Used}}" aria-label="{{.Name}}: capacity used">{{.Used}} / {{$.Limit}}</progress>
+<p class="count"><span data-field="used">{{.Used}}</span> / <span data-limit>{{$.Limit}}</span> used · <span data-field="next">{{if .Remaining}}{{.Remaining}} more would pass{{else}}next in {{.RetryMs}} ms{{end}}</span></p>
+<p class="detail muted" data-field="detail">{{.Detail}}</p>
+</div>
+<canvas class="timeline" height="96" aria-hidden="true"></canvas>
+</article>
+{{end}}</section>
+
+<section class="section">
+<h2>How they differ</h2>
+<div class="scroll"><table class="list compare">
+<thead><tr><th>Algorithm</th><th>State per key</th><th>Bursts</th><th>At a window boundary</th></tr></thead>
+<tbody>
+<tr><td>Token bucket</td><td>2 numbers</td><td>Up to the capacity at once, then the refill rate</td><td>No windows: smooth</td></tr>
+<tr><td>Leaky bucket</td><td>1 number</td><td>Queued, released at a fixed rate (adds delay)</td><td>No windows: smooth</td></tr>
+<tr><td>Fixed window</td><td>2 numbers</td><td>The whole limit at once</td><td>Up to twice the limit across the edge</td></tr>
+<tr><td>Sliding window log</td><td>1 timestamp per request</td><td>The whole limit at once</td><td>Exact: never more than the limit in any window</td></tr>
+<tr><td>Sliding window counter</td><td>3 numbers</td><td>The whole limit at once</td><td>Close to exact: weighs the previous window</td></tr>
+</tbody></table></div>
+<p class="muted">The decisions come from the same pure step functions that throttle's in-memory, Postgres and Redis stores run; the page asks for this session's state a few times a second.</p>
+</section>
+</main>
+<footer class="wrap foot">
+<p class="muted" id="self">This page limits itself with throttle's HTTP middleware: a token bucket per visitor, with <span class="mono">RateLimit-*</span> headers and 429 answers.<span id="self-left"></span></p>
+{{with .SiteURL}}<p class="muted">Part of <a href="{{.}}">{{.}}</a>, a live showcase of my projects.</p>{{end}}
+<noscript><p class="muted">Without JavaScript the buttons still work; reload the page to see the state change.</p></noscript>
+</footer>
+</body></html>
