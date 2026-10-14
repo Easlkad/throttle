@@ -11,7 +11,7 @@ import (
 	"github.com/Easlkad/throttle/throttletest"
 )
 
-func newMemory(t *testing.T, alg any, clock throttle.Clock) throttle.Limiter {
+func newMemory(t testing.TB, alg any, clock throttle.Clock) throttle.Limiter {
 	switch a := alg.(type) {
 	case throttle.TokenBucket:
 		return throttle.NewMemory(a, throttle.WithClock(clock))

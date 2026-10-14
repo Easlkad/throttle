@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ import (
 // Factory returns a Limiter that runs alg (one of the throttle algorithm
 // values, e.g. throttle.TokenBucket) and reads time from clock. Each call
 // must return a limiter with no keys.
-type Factory func(t *testing.T, alg any, clock throttle.Clock) throttle.Limiter
+type Factory func(t testing.TB, alg any, clock throttle.Clock) throttle.Limiter
 
 // t0 is aligned to every window used below, so offsets read as window times.
 var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -336,4 +337,47 @@ func limitOf(alg any) int {
 		return a.Limit
 	}
 	panic(fmt.Sprintf("conformance: unknown algorithm %T", alg))
+}
+
+// Bench measures a store on its own clock (the Factory gets a nil clock)
+// from GOMAXPROCS goroutines, on one hot key and spread over 10k keys. The
+// configurations allow 100 requests per 100ms, so allowed and denied
+// requests mix.
+func Bench(b *testing.B, f Factory) {
+	keys := make([]string, 10_000)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("client-%d", i)
+	}
+	algs := []any{
+		throttle.TokenBucket{Capacity: 100, Rate: throttle.PerSecond(1000)},
+		throttle.LeakyBucket{Capacity: 100, Rate: throttle.PerSecond(1000)},
+		throttle.FixedWindow{Limit: 100, Window: 100 * ms},
+		throttle.SlidingWindowLog{Limit: 100, Window: 100 * ms},
+		throttle.SlidingWindowCounter{Limit: 100, Window: 100 * ms},
+	}
+	for _, alg := range algs {
+		for _, spread := range []bool{false, true} {
+			name := algName(alg) + "/one-key"
+			if spread {
+				name = algName(alg) + "/10k-keys"
+			}
+			b.Run(name, func(b *testing.B) {
+				l := f(b, alg, nil)
+				var next atomic.Int64
+				b.ReportAllocs()
+				b.RunParallel(func(pb *testing.PB) {
+					for pb.Next() {
+						key := "hot"
+						if spread {
+							key = keys[next.Add(1)%int64(len(keys))]
+						}
+						if _, err := l.Allow(context.Background(), key); err != nil {
+							b.Error(err)
+							return
+						}
+					}
+				})
+			})
+		}
+	}
 }
