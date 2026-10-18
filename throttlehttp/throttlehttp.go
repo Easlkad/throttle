@@ -47,16 +47,33 @@ func RemoteIP(r *http.Request) string {
 // Without trusted networks the header is never used. If the header is
 // missing or not a single IP, it falls back to RemoteIP.
 func ClientIP(header string, trusted ...netip.Prefix) KeyFunc {
+	addr := ClientAddr(header, trusted...)
 	return func(r *http.Request) string {
-		peer, err := netip.ParseAddrPort(r.RemoteAddr)
-		if err != nil || !contains(trusted, peer.Addr().Unmap()) {
-			return RemoteIP(r)
+		if ip := addr(r); ip.IsValid() {
+			return ipKey(ip)
+		}
+		return RemoteIP(r)
+	}
+}
+
+// ClientAddr resolves the client the way ClientIP does but returns the full
+// address rather than a key, for a proxy that passes it on upstream. It
+// returns the zero Addr when the peer address cannot be parsed.
+func ClientAddr(header string, trusted ...netip.Prefix) func(r *http.Request) netip.Addr {
+	return func(r *http.Request) netip.Addr {
+		ap, err := netip.ParseAddrPort(r.RemoteAddr)
+		if err != nil {
+			return netip.Addr{}
+		}
+		peer := ap.Addr().Unmap()
+		if !contains(trusted, peer) {
+			return peer
 		}
 		ip, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get(header)))
 		if err != nil {
-			return RemoteIP(r)
+			return peer
 		}
-		return ipKey(ip)
+		return ip.Unmap()
 	}
 }
 

@@ -108,6 +108,28 @@ func TestClientIP(t *testing.T) {
 	}
 }
 
+func TestClientAddr(t *testing.T) {
+	addr := throttlehttp.ClientAddr("X-Real-IP", netip.MustParsePrefix("10.0.0.0/8"))
+	cases := []struct {
+		remote, header, want string
+	}{
+		{"10.1.2.3:5", "2001:db8::1", "2001:db8::1"},            // full address, not the /64
+		{"10.1.2.3:5", "::ffff:198.51.100.7", "198.51.100.7"},   // unmapped
+		{"[::ffff:10.1.2.3]:5", "198.51.100.7", "198.51.100.7"}, // mapped peer is still trusted
+		{"203.0.113.9:5", "198.51.100.7", "203.0.113.9"},        // untrusted peer: header ignored
+		{"10.1.2.3:5", "nonsense", "10.1.2.3"},                  // bad header
+		{"not-an-addr", "198.51.100.7", "invalid IP"},           // unparseable peer
+	}
+	for _, c := range cases {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = c.remote
+		req.Header.Set("X-Real-IP", c.header)
+		if got := addr(req).String(); got != c.want {
+			t.Errorf("%s %q: %q, want %q", c.remote, c.header, got, c.want)
+		}
+	}
+}
+
 func TestHeaderAndRouteKeys(t *testing.T) {
 	l := throttle.NewMemory(throttle.FixedWindow{Limit: 1, Window: time.Hour})
 	mux := http.NewServeMux()

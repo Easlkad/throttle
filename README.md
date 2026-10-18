@@ -155,6 +155,8 @@ http.ListenAndServe(":8080", mw(handler))
     çünkü tek bir istemci genelde bütün /64'e sahip.
   - `ClientIP(header, güvenilir ağlar...)`. Başlık yalnız güvenilir
     proxy'den gelirse okunuyor; güvenilir ağ verilmezse hiç okunmuyor.
+    Aynı çözümlemeyi anahtar yerine tam adres olarak `ClientAddr` veriyor
+    (bir proxy'nin adresi upstream'e iletmesi için).
   - `Header` (ör. API anahtarı) ve `Route` (ServeMux deseni başına limit).
 - Store hata verirse ya da zaman aşımı dolarsa (varsayılan 200 ms) istek
   geçiyor ve hata `WithErrorHandler`'a bildiriliyor (fail-open). Veritabanı
